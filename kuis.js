@@ -41,19 +41,42 @@ function soal() {
   kemajuan(posisi, `${posisi + 1} dari ${SOAL.length}`);
   if (!sudahMulai) { sudahMulai = true; Lacak.kirim('MulaiKuis', { jumlah_soal: SOAL.length }); }
   const tombol = urut.map(k => $('button', { type: 'button', 'data-k': k, 'aria-pressed': String(jawab[posisi] === k), onclick: () => pilih(k) }, pilihan[k]));
-  tampil($('section', { class: 'soal masuk' },
+  tampil($('section', { class: 'soal' }, latar(posisi), $('div', { class: 'soal-isi masuk' },
     $('h1', { tabindex: '-1' }, tanya),
     $('div', { class: 'pilihan', role: 'group', 'aria-label': 'Pilihan jawaban' }, ...tombol),
     $('div', { class: 'alat' },
       $('button', { type: 'button', class: 'teks', hidden: posisi === 0, onclick: () => { posisi--; soal(); } }, 'Soal sebelumnya'),
-      $('button', { type: 'button', class: 'teks', hidden: !('speechSynthesis' in window), onclick: () => bacakan(tanya, urut.map(k => pilihan[k])) }, 'Bacakan soal'))));
+      $('button', { type: 'button', class: 'teks', hidden: !suara, 'data-suara': true, onclick: e => bacakan(e.currentTarget, tanya, urut.map(k => pilihan[k])) }, 'Bacakan soal')))));
 }
-function bacakan(t, p) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t + ' ' + p.join('. Atau, ') + '.'); u.lang = 'id-ID'; speechSynthesis.speak(u); }
+/* Hanya memakai suara bahasa Indonesia. Kalau perangkat tidak punya, tombolnya tidak ditampilkan,
+   supaya soal tidak dibacakan dengan logat asing. */
+let suara = null;
+function cariSuara() {
+  const id = (window.speechSynthesis?.getVoices() || []).filter(v => /^(id|in)([-_]|$)/i.test(v.lang));
+  suara = id.find(v => /natural|online/i.test(v.name)) || id.find(v => /google/i.test(v.name)) || id[0] || null;
+  document.querySelectorAll('[data-suara]').forEach(b => b.hidden = !suara);
+}
+cariSuara(); window.speechSynthesis?.addEventListener?.('voiceschanged', cariSuara);
+function bacakan(tombol, t, p) {
+  const sedang = tombol.dataset.baca === '1'; speechSynthesis.cancel();
+  if (sedang) return;
+  const bagian = [t, ...p.map((x, i) => ['Pertama, ', 'Kedua, ', 'Ketiga, '][i] + x)];
+  const selesai = () => { tombol.dataset.baca = ''; tombol.textContent = 'Bacakan soal'; };
+  tombol.dataset.baca = '1'; tombol.textContent = 'Berhenti';
+  bagian.forEach((x, i) => {
+    const u = new SpeechSynthesisUtterance(x); u.voice = suara; u.lang = suara.lang; u.rate = .95;
+    if (i === bagian.length - 1) u.onend = selesai;
+    u.onerror = selesai; speechSynthesis.speak(u);
+  });
+}
+let warnaLama = '';
+function latar(i) { const a = Adegan.buat(i, warnaLama); warnaLama = a.dataset.warna; return a; }
 function pilih(k) {
   if (kunci) return;
   kunci = true; jawab[posisi] = k; simpan();
   panggung.querySelectorAll('[data-k]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === k)));
   kemajuan(posisi + 1, hitung.textContent); Mainan.bunyi(330 + posisi * 45, .07);
+  panggung.querySelector('.adegan')?.classList.add('mantap');
   setTimeout(() => { posisi++; soal(); }, 260);
 }
 addEventListener('keydown', e => { if (/^[123]$/.test(e.key) && !e.repeat) panggung.querySelectorAll('[data-k]')[e.key - 1]?.click(); });
@@ -61,7 +84,7 @@ addEventListener('keydown', e => { if (/^[123]$/.test(e.key) && !e.repeat) pangg
 function formulir() {
   kemajuan(8, 'Satu langkah lagi');
   const kolom = (id, label, jenis, auto) => [$('label', { for: id }, label), $('input', { id, name: id, type: jenis, autocomplete: auto, 'aria-describedby': id + '-salah', maxlength: id === 'nama' ? 24 : 80 }), $('p', { class: 'salah', id: id + '-salah' })];
-  const f = $('form', { class: 'form masuk', novalidate: true },
+  const f = $('form', { class: 'form soal-isi masuk', novalidate: true },
     $('h1', { tabindex: '-1' }, 'Hasilmu sudah siap'), $('p', {}, 'Isi nama dan email dulu, lalu hasilnya langsung muncul di sini.'),
     ...kolom('nama', 'Nama panggilan', 'text', 'given-name'), ...kolom('email', 'Email', 'email', 'email'),
     $('button', { class: 'tombol' }, 'Lihat hasil'),
@@ -75,9 +98,9 @@ function formulir() {
     const pertama = Object.keys(salah).find(k => salah[k]);
     if (pertama) return isi(pertama).focus();
     Lacak.kirim('Lead', { content_name: 'Formulir hasil kuis' });
-    hasil(nama);
+    f.querySelector('.tombol').disabled = true; ungkap(nama);
   });
-  tampil(f);
+  tampil($('section', { class: 'soal' }, latar('pintu'), f));
 }
 
 /* Tiap jawaban bernilai 1 poin. Poin tertinggi menang; kalau dua gaya seri, keduanya ditampilkan. */
@@ -85,6 +108,34 @@ function nilai(j) {
   const skor = { v: 0, a: 0, k: 0 }; j.forEach(x => skor[x]++);
   const tinggi = Math.max(...Object.values(skor));
   return { skor, utama: [...'vak'].filter(k => skor[k] === tinggi) };
+}
+/* Skor dihitung di depan mata: tiap jawaban melebarkan satu panel dan membunyikan satu nada. */
+async function ungkap(nama) {
+  const { utama } = nilai(jawab);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return hasil(nama);
+  const tidur = ms => new Promise(r => setTimeout(r, ms)), n = { v: 0, a: 0, k: 0 }, nada = { v: 523.25, a: 392, k: 293.66 };
+  const p = Object.fromEntries([...'vak'].map(k => [k, $('div', { class: 'u-panel ' + k }, $('b', {}, '0'), $('span', {}, GAYA[k].nama))]));
+  const tirai = $('div', { class: 'ungkap', role: 'status', 'aria-label': 'Menghitung hasil' }, ...Object.values(p));
+  document.body.append(tirai); await tidur(650);
+  for (const k of jawab) {
+    n[k]++; p[k].style.flexGrow = 1 + n[k] * 1.1; p[k].firstChild.textContent = n[k];
+    p[k].firstChild.animate([{ transform: 'scale(1.5)' }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
+    Mainan.bunyi(nada[k] * (1 + (n[k] - 1) * .125), .1); await tidur(230);
+  }
+  await tidur(250);
+  for (const k in p) { p[k].style.flexGrow = utama.includes(k) ? 8 : .0001; p[k].classList.toggle('kalah', !utama.includes(k)); p[k].classList.toggle('menang', utama.includes(k)); }
+  utama.forEach((k, i) => setTimeout(() => Mainan.bunyi(nada[k] * 2, .13), i * 120)); await tidur(1250);
+  hasil(nama); tirai.classList.add('buka'); taburan(utama);
+  setTimeout(() => tirai.remove(), 750);
+}
+function taburan(utama) {
+  const kotak = $('div', { class: 'taburan', 'aria-hidden': 'true' }); document.body.append(kotak);
+  for (let i = 0; i < 34; i++) {
+    const u = 12 + Math.random() * 30, s = $('i', { style: `left:${Math.random() * 100}%;width:${u}px;height:${u}px;background:${i % 4 ? GAYA[utama[i % utama.length]].warna : '#1d1746'};border-radius:${i % 3 ? '50%' : '18%'}` });
+    kotak.append(s);
+    s.animate([{ transform: 'translateY(-12vh) rotate(0)' }, { transform: `translate(${(Math.random() - .5) * 160}px,112vh) rotate(${(Math.random() - .5) * 900}deg)` }], { duration: 1500 + Math.random() * 1300, delay: 250 + Math.random() * 500, easing: 'cubic-bezier(.3,.1,.7,1)', fill: 'both' });
+  }
+  setTimeout(() => kotak.remove(), 3700);
 }
 function hasil(nama) {
   const { skor, utama } = nilai(jawab), dua = utama.length > 1, g = utama.map(k => GAYA[k]), judul = g.map(x => x.nama).join(' dan ');
@@ -112,7 +163,7 @@ function hasil(nama) {
       $('a', { class: 'teks', href: 'index.html' }, 'Kembali ke halaman utama')));
   Mainan.pasang(baris, skor);
 }
-function ulang() { jawab = []; posisi = 0; sudahMulai = false; simpan(); soal(); }
+function ulang() { warnaLama = ''; jawab = []; posisi = 0; sudahMulai = false; simpan(); soal(); }
 
 async function buatGambar(nama, judul, skor) {
   await document.fonts.ready;

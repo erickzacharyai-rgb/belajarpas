@@ -49,10 +49,10 @@
     </dl>
   </div>
   <figure class="contoh">
-    <div class="porsi" role="img" aria-label="Contoh hasil: visual 5, auditori 1, kinestetik 2 dari 8 jawaban">
-      <span class="v" style="flex-grow:5"><b>5</b>Visual</span><span class="a" style="flex-grow:1"><b>1</b>&nbsp;</span><span class="k" style="flex-grow:2"><b>2</b>Gerak</span>
+    <div class="porsi" role="group" aria-label="Contoh hasil yang bisa dicoba">
+      <button type="button" class="v" aria-label="Tambah jawaban visual"><b>5</b><span>Lihat</span></button><button type="button" class="a" aria-label="Tambah jawaban auditori"><b>1</b><span>&nbsp;</span></button><button type="button" class="k" aria-label="Tambah jawaban kinestetik"><b>2</b><span>Gerak</span></button>
     </div>
-    <figcaption>Contoh hasil. Makin sering kamu memilih satu gaya, makin lebar panelnya.</figcaption>
+    <figcaption>Contoh hasil. Ketuk salah satu panel: makin sering satu gaya dipilih, makin lebar panelnya.</figcaption>
   </figure>
 </section>
 
@@ -96,6 +96,11 @@
 <script src="tracking.js"></script><script src="mainan.js"></script>
 <script>
 Mainan.pasang(document.querySelector('[data-mainan]'));
+{ // contoh hasil: total selalu 8 jawaban, jadi menambah satu gaya mengurangi yang terbesar lainnya
+  const b=[...document.querySelectorAll('.porsi button')],nama=['Lihat','Dengar','Gerak'],nada=[523.25,392,293.66];let n=[5,1,2];
+  const atur=()=>b.forEach((e,i)=>{e.style.flexGrow=Math.max(.6,n[i]);e.firstChild.textContent=n[i];e.lastChild.textContent=n[i]>1?nama[i]:'\u00a0'});
+  b.forEach((e,i)=>e.onclick=()=>{if(n[i]<8){const l=[0,1,2].filter(x=>x!==i).sort((x,y)=>n[y]-n[x])[0];n[l]--;n[i]++;atur()}Mainan.bunyi(nada[i]*(1+n[i]*.06),.1)});atur();
+}
 Lacak.saatTerlihat('.manfaat','ViewContent',{content_name:'Contoh hasil kuis'});
 document.querySelectorAll('[data-cta]').forEach(a=>a.addEventListener('click',()=>Lacak.kirim('KlikMulaiKuis',{posisi:a.dataset.cta})));
 new IntersectionObserver(([e])=>document.body.classList.toggle('lewat-hero',!e.isIntersecting)).observe(document.querySelector('.hero-teks .tombol'));
